@@ -1,6 +1,6 @@
-import { eq } from "drizzle-orm";
+import { eq, desc } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/mysql2";
-import { InsertUser, users } from "../drizzle/schema";
+import { InsertUser, users, wallets, transactions, transactionLogs, InsertWallet, InsertTransaction, InsertTransactionLog } from "../drizzle/schema";
 import { ENV } from './_core/env';
 
 let _db: ReturnType<typeof drizzle> | null = null;
@@ -89,4 +89,100 @@ export async function getUserByOpenId(openId: string) {
   return result.length > 0 ? result[0] : undefined;
 }
 
-// TODO: add feature queries here as your schema grows.
+// Wallet operations
+export async function getOrCreateWallet(userId: number) {
+  const db = await getDb();
+  if (!db) throw new Error("Database not available");
+
+  const existing = await db.select().from(wallets).where(eq(wallets.userId, userId)).limit(1);
+  if (existing.length > 0) return existing[0];
+
+  const newWallet: InsertWallet = { userId, balance: "0" };
+  await db.insert(wallets).values(newWallet);
+  return await db.select().from(wallets).where(eq(wallets.userId, userId)).limit(1).then(r => r[0]);
+}
+
+export async function getWalletBalance(userId: number) {
+  const db = await getDb();
+  if (!db) throw new Error("Database not available");
+
+  const wallet = await db.select().from(wallets).where(eq(wallets.userId, userId)).limit(1);
+  return wallet.length > 0 ? wallet[0].balance : "0";
+}
+
+export async function updateWalletBalance(userId: number, newBalance: string) {
+  const db = await getDb();
+  if (!db) throw new Error("Database not available");
+
+  await db.update(wallets).set({ balance: newBalance, updatedAt: new Date() }).where(eq(wallets.userId, userId));
+}
+
+// Transaction operations
+export async function createTransaction(data: InsertTransaction) {
+  const db = await getDb();
+  if (!db) throw new Error("Database not available");
+
+  const result = await db.insert(transactions).values(data);
+  return result;
+}
+
+export async function getTransaction(transactionId: number) {
+  const db = await getDb();
+  if (!db) throw new Error("Database not available");
+
+  const result = await db.select().from(transactions).where(eq(transactions.id, transactionId)).limit(1);
+  return result.length > 0 ? result[0] : null;
+}
+
+export async function updateTransactionStatus(transactionId: number, status: "pending" | "success" | "failed") {
+  const db = await getDb();
+  if (!db) throw new Error("Database not available");
+
+  await db.update(transactions).set({ status, updatedAt: new Date() }).where(eq(transactions.id, transactionId));
+}
+
+export async function getUserTransactions(userId: number, limit = 20) {
+  const db = await getDb();
+  if (!db) throw new Error("Database not available");
+
+  return await db.select().from(transactions).where(eq(transactions.userId, userId)).orderBy(desc(transactions.createdAt)).limit(limit);
+}
+
+export async function getAllTransactions(limit = 100) {
+  const db = await getDb();
+  if (!db) throw new Error("Database not available");
+
+  return await db.select().from(transactions).orderBy(desc(transactions.createdAt)).limit(limit);
+}
+
+// Transaction logs for real-time updates
+export async function createTransactionLog(data: InsertTransactionLog) {
+  const db = await getDb();
+  if (!db) throw new Error("Database not available");
+
+  return await db.insert(transactionLogs).values(data);
+}
+
+export async function getTransactionLogs(transactionId: number) {
+  const db = await getDb();
+  if (!db) throw new Error("Database not available");
+
+  return await db.select().from(transactionLogs).where(eq(transactionLogs.transactionId, transactionId)).orderBy(desc(transactionLogs.createdAt));
+}
+
+// Admin operations
+export async function getAllUsers(limit = 100) {
+  const db = await getDb();
+  if (!db) throw new Error("Database not available");
+
+  return await db.select().from(users).limit(limit);
+}
+
+export async function getTotalRevenue() {
+  const db = await getDb();
+  if (!db) throw new Error("Database not available");
+
+  const result = await db.select().from(transactions).where(eq(transactions.status, "success"));
+  const total = result.reduce((sum, tx) => sum + parseFloat(tx.amount), 0);
+  return total.toFixed(2);
+}
